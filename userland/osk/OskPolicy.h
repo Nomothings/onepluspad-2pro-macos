@@ -123,29 +123,47 @@ static inline ErhaiOskTarget erhai_osk_target(ErhaiOskFacts now) {
 typedef struct {
     enum ErhaiOskMode mode;
     bool up;
-    bool text;     // the focus is where text can go
-    bool pointer;  // the last press was a mouse's, not a finger's or the pen's
+    bool text;      // the focus is where text can go
+    bool pointer;   // the last press was a mouse's, not a finger's or the pen's
+    uint32_t look;  // advances whenever a pending delayed check from an earlier touch no longer applies
 } ErhaiOskRise;
 
 static inline void erhai_osk_set_mode(ErhaiOskRise *k, enum ErhaiOskMode mode) {
-    if (mode != k->mode) k->up = mode == ERHAI_OSK_ALWAYS || (mode == ERHAI_OSK_AUTO && k->text);
+    if (mode != k->mode) {
+        k->up = mode == ERHAI_OSK_ALWAYS || (mode == ERHAI_OSK_AUTO && k->text);
+        ++k->look;
+    }
     k->mode = mode;
+}
+
+static inline void erhai_osk_set_up(ErhaiOskRise *k, bool up) {
+    k->up = up;
+    ++k->look;
 }
 
 static inline void erhai_osk_pressed(ErhaiOskRise *k, bool pointer) {
     k->pointer = pointer;
+    ++k->look;
     if (!pointer && k->mode == ERHAI_OSK_ALWAYS) k->up = true;
 }
 
 static inline void erhai_osk_focused(ErhaiOskRise *k, bool text) {
     k->text = text;
+    ++k->look;
     if (k->mode == ERHAI_OSK_AUTO) k->up = text && (k->up || !k->pointer);
+}
+
+static inline bool erhai_osk_may_look(const ErhaiOskRise *k, uint32_t look) {
+    return k->mode == ERHAI_OSK_AUTO && !k->up && k->text && !k->pointer && look == k->look;
 }
 
 // The focus is where it was before a finger came down: a tap in the text puts the caret somewhere or finds an empty field, a
 // scroll does neither, and a selection is made to be copied.
-static inline void erhai_osk_looked(ErhaiOskRise *k, bool selection, bool moved, bool blank) {
-    if (k->mode == ERHAI_OSK_AUTO && k->text && !selection && (moved || blank)) k->up = true;
+static inline void erhai_osk_looked(ErhaiOskRise *k, uint32_t look, bool selection, bool moved, bool blank) {
+    if (erhai_osk_may_look(k, look) && !selection && (moved || blank)) {
+        k->up = true;
+        ++k->look;
+    }
 }
 
 // Whether the system's keyboard has to be switched. ENABLED is the setting, RUNNING its process: one can be there without the

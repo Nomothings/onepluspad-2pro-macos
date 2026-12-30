@@ -97,9 +97,9 @@ static void testRise() {
     // By the icon alone beside a real keyboard: neither the focus nor a finger does anything.
     erhai_osk_focused(&k, true);
     erhai_osk_pressed(&k, false);
-    erhai_osk_looked(&k, false, true, true);
+    erhai_osk_looked(&k, k.look, false, true, true);
     assert(!k.up);
-    k.up = true;
+    erhai_osk_set_up(&k, true);
     erhai_osk_focused(&k, false);
     assert(k.up);
     // The cover comes off with the focus out of a text, and in one.
@@ -121,24 +121,79 @@ static void testRise() {
     erhai_osk_focused(&k, true);
     assert(k.up);
     // Hidden, then in the same text (#958): a scroll, a selection, a tap elsewhere in it, a tap in an empty field.
-    k.up = false;
-    erhai_osk_looked(&k, false, false, false);
-    erhai_osk_looked(&k, true, true, false);
+    erhai_osk_set_up(&k, false);
+    erhai_osk_pressed(&k, false);
+    uint32_t look = k.look;
+    erhai_osk_looked(&k, look, false, false, false);
+    erhai_osk_looked(&k, look, true, true, false);
     assert(!k.up);
-    erhai_osk_looked(&k, false, true, false);
+    assert(erhai_osk_may_look(&k, look));  // non-raising first check leaves the second check of the same slow tap valid
+    erhai_osk_looked(&k, look, false, true, false);
     assert(k.up);
-    k.up = false;
-    erhai_osk_looked(&k, false, false, true);
+    erhai_osk_set_up(&k, false);
+    erhai_osk_pressed(&k, false);
+    erhai_osk_looked(&k, k.look, false, false, true);
     assert(k.up);
     // A look that comes after the focus has gone.
+    erhai_osk_set_up(&k, false);
+    erhai_osk_pressed(&k, false);
+    look = k.look;
     erhai_osk_focused(&k, false);
-    erhai_osk_looked(&k, false, true, true);
+    erhai_osk_looked(&k, look, false, true, true);
+    assert(!k.up);
+    // Dismissed after the first delayed check raised (#1160): the second check from the same touch stays ignored
+    // for both an empty field and a non-empty caret move, whether dismissed via the hide key or the menu bar toggle.
+    erhai_osk_focused(&k, true);
+    erhai_osk_set_up(&k, false);
+    erhai_osk_pressed(&k, false);
+    look = k.look;
+    erhai_osk_looked(&k, look, false, false, true);
+    assert(k.up);
+    erhai_osk_set_up(&k, false);
+    assert(!erhai_osk_may_look(&k, look));
+    erhai_osk_looked(&k, look, false, false, true);
+    assert(!k.up);
+    // A new tap starts a fresh generation and raises again; toggling off invalidates its second check too.
+    erhai_osk_pressed(&k, false);
+    look = k.look;
+    erhai_osk_looked(&k, look, false, true, false);
+    assert(k.up);
+    erhai_osk_set_up(&k, !k.up);
+    assert(!k.up);
+    assert(!erhai_osk_may_look(&k, look));
+    erhai_osk_looked(&k, look, false, true, false);
+    assert(!k.up);
+    // Stale looks are invalidated across focus leave + mouse refocus, mode switches, and a newer touch.
+    erhai_osk_pressed(&k, false);
+    look = k.look;
+    erhai_osk_focused(&k, false);
+    erhai_osk_pressed(&k, true);
+    erhai_osk_focused(&k, true);
+    assert(!k.up);
+    assert(!erhai_osk_may_look(&k, look));
+    erhai_osk_looked(&k, look, false, true, true);
+    assert(!k.up);
+    erhai_osk_pressed(&k, false);
+    look = k.look;
+    erhai_osk_set_mode(&k, ERHAI_OSK_MANUAL);
+    erhai_osk_focused(&k, false);
+    erhai_osk_set_mode(&k, ERHAI_OSK_AUTO);
+    erhai_osk_pressed(&k, true);
+    erhai_osk_focused(&k, true);
+    assert(!k.up);
+    erhai_osk_looked(&k, look, false, true, true);
+    assert(!k.up);
+    erhai_osk_pressed(&k, false);
+    const uint32_t firstTouch = k.look;
+    erhai_osk_pressed(&k, false);
+    assert(!erhai_osk_may_look(&k, firstTouch));
+    erhai_osk_looked(&k, firstTouch, false, true, false);
     assert(!k.up);
     // Locked: up whatever the focus, until hidden; then a finger brings it back, a mouse does not.
     erhai_osk_set_mode(&k, ERHAI_OSK_ALWAYS);
     erhai_osk_focused(&k, false);
     assert(k.up);
-    k.up = false;
+    erhai_osk_set_up(&k, false);
     erhai_osk_set_mode(&k, ERHAI_OSK_ALWAYS);
     erhai_osk_pressed(&k, true);
     assert(!k.up);
